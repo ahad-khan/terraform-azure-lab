@@ -1,26 +1,36 @@
+locals {
+  common_tags = merge(var.tags, {
+    managed_by = "Terraform"
+    project    = "var.prefix"
+  })
+}
+
 resource "azurerm_resource_group" "main" {
   name     = "rg-${var.prefix}"
   location = var.location
+  tags     = local.common_tags
 }
 
 resource "azurerm_virtual_network" "main" {
   name                = "vnet-${var.prefix}"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
-  address_space       = ["10.10.0.0/16"]
+  address_space       = var.vnet_address_space
+  tags                = local.common_tags
 }
 
 resource "azurerm_subnet" "vm" {
   name                 = "snet-vm"
   resource_group_name  = azurerm_resource_group.main.name
   virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = ["10.10.1.0/24"]
+  address_prefixes     = [var.subnet_address_space]
 }
 
 resource "azurerm_network_security_group" "vm" {
   name                = "nsg-${var.prefix}"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
+  tags                = local.common_tags
 
   security_rule {
     name                       = "Allow-SSH-My-IP"
@@ -52,6 +62,7 @@ resource "azurerm_network_interface" "vm" {
   name                = "nic-${var.prefix}"
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
+  tags                = local.common_tags
 
   ip_configuration {
     name                          = "ipconfig1"
@@ -65,15 +76,15 @@ resource "azurerm_linux_virtual_machine" "vm" {
   name                            = "vm-${var.prefix}"
   location                        = azurerm_resource_group.main.location
   resource_group_name             = azurerm_resource_group.main.name
-  size                            = "Standard_B1s"
-  zone                            = "2"
-  admin_username                  = "azureuser"
+  size                            = var.vm_size
+  zone                            = var.vm_zone
+  admin_username                  = var.admin_username
   network_interface_ids           = [azurerm_network_interface.vm.id]
   disable_password_authentication = true
 
   admin_ssh_key {
-    username   = "azureuser"
-    public_key = file(pathexpand("~/.ssh/id_rsa.pub"))
+    username   = var.admin_username
+    public_key = file(pathexpand(var.ssh_public_key_path))
   }
 
   os_disk {
