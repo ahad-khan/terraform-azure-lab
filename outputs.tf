@@ -1,3 +1,3 @@
 output "ssh_command" {
-  value = "ssh azureuser@${azurerm_public_ip.vm.ip_address}"
+  value = "ssh ${var.admin_username}@${module.vm.public_ip}"
 }

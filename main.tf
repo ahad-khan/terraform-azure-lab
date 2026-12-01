@@ -1,7 +1,7 @@
 locals {
   common_tags = merge(var.tags, {
     managed_by = "Terraform"
-    project    = "var.prefix"
+    project    = var.prefix
   })
 }
 
@@ -11,91 +11,63 @@ resource "azurerm_resource_group" "main" {
   tags     = local.common_tags
 }
 
-resource "azurerm_virtual_network" "main" {
-  name                = "vnet-${var.prefix}"
+module "network" {
+  source = "./modules/network"
+
+  prefix                = var.prefix
+  location              = azurerm_resource_group.main.location
+  resource_group_name   = azurerm_resource_group.main.name
+  vnet_address_space    = var.vnet_address_space
+  subnet_address_prefix = var.subnet_address_prefix
+  my_ip                 = var.my_ip
+  tags                  = local.common_tags
+}
+
+module "vm" {
+  source = "./modules/vm"
+
+  prefix              = var.prefix
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
-  address_space       = var.vnet_address_space
+  subnet_id           = module.network.subnet_id
+  vm_size             = var.vm_size
+  vm_zone             = var.vm_zone
+  admin_username      = var.admin_username
+  ssh_public_key      = file(pathexpand(var.ssh_public_key_path))
   tags                = local.common_tags
 }
 
-resource "azurerm_subnet" "vm" {
-  name                 = "snet-vm"
-  resource_group_name  = azurerm_resource_group.main.name
-  virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = [var.subnet_address_space]
+moved {
+  from = azurerm_virtual_network.main
+  to   = module.network.azurerm_virtual_network.main
 }
 
-resource "azurerm_network_security_group" "vm" {
-  name                = "nsg-${var.prefix}"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  tags                = local.common_tags
-
-  security_rule {
-    name                       = "Allow-SSH-My-IP"
-    priority                   = 100
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "22"
-    source_address_prefix      = var.my_ip
-    destination_address_prefix = "*"
-  }
+moved {
+  from = azurerm_subnet.vm
+  to   = module.network.azurerm_subnet.vm
 }
 
-resource "azurerm_subnet_network_security_group_association" "vm" {
-  subnet_id                 = azurerm_subnet.vm.id
-  network_security_group_id = azurerm_network_security_group.vm.id
+moved {
+  from = azurerm_network_security_group.vm
+  to   = module.network.azurerm_network_security_group.vm
 }
 
-resource "azurerm_public_ip" "vm" {
-  name                = "pip-${var.prefix}"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
+moved {
+  from = azurerm_subnet_network_security_group_association.vm
+  to   = module.network.azurerm_subnet_network_security_group_association.vm
 }
 
-resource "azurerm_network_interface" "vm" {
-  name                = "nic-${var.prefix}"
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  tags                = local.common_tags
-
-  ip_configuration {
-    name                          = "ipconfig1"
-    subnet_id                     = azurerm_subnet.vm.id
-    private_ip_address_allocation = "Dynamic"
-    public_ip_address_id          = azurerm_public_ip.vm.id
-  }
+moved {
+  from = azurerm_public_ip.vm
+  to   = module.vm.azurerm_public_ip.vm
 }
 
-resource "azurerm_linux_virtual_machine" "vm" {
-  name                            = "vm-${var.prefix}"
-  location                        = azurerm_resource_group.main.location
-  resource_group_name             = azurerm_resource_group.main.name
-  size                            = var.vm_size
-  zone                            = var.vm_zone
-  admin_username                  = var.admin_username
-  network_interface_ids           = [azurerm_network_interface.vm.id]
-  disable_password_authentication = true
+moved {
+  from = azurerm_network_interface.vm
+  to   = module.vm.azurerm_network_interface.vm
+}
 
-  admin_ssh_key {
-    username   = var.admin_username
-    public_key = file(pathexpand(var.ssh_public_key_path))
-  }
-
-  os_disk {
-    caching              = "ReadWrite"
-    storage_account_type = "Standard_LRS"
-  }
-
-  source_image_reference {
-    publisher = "Canonical"
-    offer     = "ubuntu-24_04-lts"
-    sku       = "server"
-    version   = "latest"
-  }
+moved {
+  from = azurerm_linux_virtual_machine.vm
+  to   = module.vm.azurerm_linux_virtual_machine.vm
 }
