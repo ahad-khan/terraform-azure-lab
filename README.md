@@ -1,5 +1,5 @@
 # terraform-azure-lab
-init apply plan destroy
+init plan apply destroy
 
 # Azure Infrastructure as Code with Terraform
 
